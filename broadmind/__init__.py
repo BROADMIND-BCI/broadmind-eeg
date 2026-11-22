@@ -41,7 +41,7 @@ from __future__ import annotations
 
 __version__ = "0.1.0"
 
-from . import artifacts, board, export, features, montage, protocol, stream
+from . import artifacts, board, export, features, montage, protocol, session, stream
 from .artifacts import (
     ARTIFACT_LABELS,
     ARTIFACT_MARKER_CODES,
@@ -65,6 +65,19 @@ from .board import (
 from .export import Recording, export as export_recording, load, read_csv, read_edf, read_json, to_csv, to_edf, to_json
 from .features import BANDS_HZ, band_power, dominant_band, power_spectrum, relative_band_power
 from .montage import CHANNEL_NAMES, GROUND_ELECTRODE, REFERENCE_ELECTRODE
+from .session import (
+    Event,
+    ProtocolReset,
+    Saturation,
+    SamplesDropped,
+    SessionError,
+    SessionStarted,
+    SessionState,
+    SessionStopped,
+    SessionTracker,
+    TransportLost,
+    TransportReconnected,
+)
 from .stream import Block, RingBuffer, Stream, open_stream
 
 __all__ = [
@@ -76,6 +89,7 @@ __all__ = [
     "features",
     "montage",
     "protocol",
+    "session",
     "stream",
     # device / transport
     "DEVICE",
@@ -120,4 +134,17 @@ __all__ = [
     "to_csv",
     "to_edf",
     "to_json",
+
+    # session / events
+    "Event",
+    "SessionTracker",
+    "SessionState",
+    "SessionStarted",
+    "SessionStopped",
+    "TransportLost",
+    "TransportReconnected",
+    "ProtocolReset",
+    "SamplesDropped",
+    "Saturation",
+    "SessionError",
 ]
