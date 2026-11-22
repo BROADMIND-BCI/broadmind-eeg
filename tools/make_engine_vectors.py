@@ -15,7 +15,7 @@ import numpy as np
 
 import tempfile
 
-from broadmind import export, features, protocol, stream
+from broadmind import export, features, protocol, session, stream
 from broadmind.board import adc_counts_to_uv
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -95,6 +95,66 @@ def build() -> dict:
         "row_count": len(lines) - 3,
     }
 
+    # --- session / events (§7) ---------------------------------------------------
+    tracker = session.SessionTracker(sampling_rate=250.0)
+    tracker.start("playback", gain=5.0)
+    numbers = [0, 1, 2, 5, 5, 6, 254, 255, 0, 1, 3]
+    emitted: list[tuple[str, int]] = []
+    for number in numbers:
+        for event in tracker.observe(number):
+            if isinstance(event, session.SamplesDropped):
+                emitted.append((event.kind, event.count))
+    tracker.observe_saturation([2, 0, 0, 0, 0, 0, 0, 1])
+    stop_events = tracker.stop()
+    events = {
+        "sampling_rate": 250.0,
+        "sample_numbers": numbers,
+        "expected_dropped_chunks": emitted,
+        "expected_samples": tracker.samples,
+        "expected_duplicates_ignored": tracker.duplicates_ignored,
+        "expected_samples_dropped": tracker.samples_dropped,
+        "expected_stop_kinds": [e.kind for e in stop_events],
+        "expected_stop": {
+            "samples": stop_events[-1].samples,
+            "duration_s": round(stop_events[-1].duration_s, 9),
+            "bytes_written": stop_events[-1].bytes_written,
+            "samples_dropped": stop_events[-1].samples_dropped,
+            "duplicates_ignored": stop_events[-1].duplicates_ignored,
+        },
+        "saturation_event": {
+            "kind": stop_events[0].kind,
+            "per_channel": list(stop_events[0].per_channel),
+        },
+    }
+
+    # --- EDF layout (§6.3) -------------------------------------------------------
+    fs_edf = 250.0
+    n = 500                                   # exactly two 1 s records
+    tt = np.arange(n) / fs_edf
+    edf_rec = export.Recording(
+        data=np.stack([np.sin(2 * np.pi * 10 * tt) * 50.0, np.linspace(-20.0, 20.0, n)]),
+        sampling_rate=fs_edf,
+        channel_names=["CP1", "CP2"],
+        metadata={"transport": "synthetic"},
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        info = export.to_edf(edf_rec, pathlib.Path(tmp) / "v.edf")
+        back = export.read_edf(pathlib.Path(tmp) / "v.edf")
+    edf = {
+        "samples": int(info["n_samples"]),
+        "padded_samples": int(info["samples_padded"]),
+        "duration_s": round(float(info["duration_s"]), 9),
+        "annotation_count": int(info["annotations"]),
+        "physical_ranges_uv": [[round(float(lo), 6), round(float(hi), 6)]
+                               for lo, hi in info["physical_ranges_uv"]],
+        "channel_names": list(back.channel_names),
+        "readback_sampling_rate": float(back.sampling_rate),
+        "readback_samples": int(back.n_samples),
+        # EDF quantises to integers over a data-derived physical range (§6.3)
+        "first_sample_uv": [round(float(back.data[0, 0]), 4), round(float(back.data[1, 0]), 4)],
+        "tolerance_uv": 0.02,
+    }
+
     return {
         "contract": "ENGINE-CONTRACT v1",
         "generated_by": "tools/make_engine_vectors.py",
@@ -104,6 +164,8 @@ def build() -> dict:
         "ringbuffer": ring,
         "bands": bands,
         "csv": csv_vector,
+        "events": events,
+        "edf": edf,
     }
 
 

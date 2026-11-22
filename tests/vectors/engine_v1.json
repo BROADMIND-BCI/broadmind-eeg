@@ -146,5 +146,89 @@
     "header_line": "time_s,CP1,CP2,marker",
     "first_row": "0.000000000,1.500000000,0.000000000,0",
     "row_count": 3
+  },
+  "events": {
+    "sampling_rate": 250.0,
+    "sample_numbers": [
+      0,
+      1,
+      2,
+      5,
+      5,
+      6,
+      254,
+      255,
+      0,
+      1,
+      3
+    ],
+    "expected_dropped_chunks": [
+      [
+        "samples_dropped",
+        2
+      ],
+      [
+        "samples_dropped",
+        247
+      ],
+      [
+        "samples_dropped",
+        1
+      ]
+    ],
+    "expected_samples": 10,
+    "expected_duplicates_ignored": 1,
+    "expected_samples_dropped": 250,
+    "expected_stop_kinds": [
+      "saturation",
+      "session_stopped"
+    ],
+    "expected_stop": {
+      "samples": 10,
+      "duration_s": 0.04,
+      "bytes_written": 330,
+      "samples_dropped": 250,
+      "duplicates_ignored": 1
+    },
+    "saturation_event": {
+      "kind": "saturation",
+      "per_channel": [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    }
+  },
+  "edf": {
+    "samples": 500,
+    "padded_samples": 0,
+    "duration_s": 2.0,
+    "annotation_count": 0,
+    "physical_ranges_uv": [
+      [
+        -50.899363,
+        50.899363
+      ],
+      [
+        -20.4,
+        20.4
+      ]
+    ],
+    "channel_names": [
+      "CP1",
+      "CP2"
+    ],
+    "readback_sampling_rate": 250.0,
+    "readback_samples": 500,
+    "first_sample_uv": [
+      0.0008,
+      -20.0003
+    ],
+    "tolerance_uv": 0.02
   }
 }

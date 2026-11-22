@@ -155,3 +155,123 @@ def test_csv_round_trips(vectors: dict, tmp_path: pathlib.Path) -> None:
     back = export.read_csv(path)
     np.testing.assert_allclose(back.data, data, atol=1e-6)
     assert back.sampling_rate == 250.0
+
+
+# --- §7 session / events --------------------------------------------------------
+
+def test_session_vectors(vectors: dict) -> None:
+    from broadmind import session as session_mod
+
+    case = vectors["events"]
+    tracker = session_mod.SessionTracker(sampling_rate=case["sampling_rate"])
+    started = tracker.start("playback", gain=5.0)
+    assert [e.kind for e in started] == ["session_started"]
+    assert tracker.state is session_mod.SessionState.STREAMING
+
+    chunks: list[list] = []
+    for number in case["sample_numbers"]:
+        for event in tracker.observe(number):
+            if isinstance(event, session_mod.SamplesDropped):
+                chunks.append([event.kind, event.count])
+    assert chunks == case["expected_dropped_chunks"]
+
+    tracker.observe_saturation([2, 0, 0, 0, 0, 0, 0, 1])
+    stop_events = tracker.stop()
+    assert [e.kind for e in stop_events] == case["expected_stop_kinds"]
+
+    saturation, stopped = stop_events[0], stop_events[-1]
+    assert list(saturation.per_channel) == case["saturation_event"]["per_channel"]
+    assert stopped.samples == case["expected_stop"]["samples"]
+    assert stopped.duration_s == pytest.approx(case["expected_stop"]["duration_s"])
+    assert stopped.bytes_written == case["expected_stop"]["bytes_written"]
+    assert stopped.samples_dropped == case["expected_stop"]["samples_dropped"]
+    assert stopped.duplicates_ignored == case["expected_stop"]["duplicates_ignored"]
+    assert tracker.samples_dropped == case["expected_samples_dropped"]
+    assert tracker.duplicates_ignored == case["expected_duplicates_ignored"]
+
+
+def test_a_replayed_frame_is_not_counted_as_a_sample() -> None:
+    from broadmind.session import SessionTracker
+
+    tracker = SessionTracker()
+    tracker.start("playback")
+    tracker.observe(10)
+    tracker.observe(10)          # replay: no gap, no sample
+    assert (tracker.samples, tracker.duplicates_ignored) == (1, 1)
+
+
+def test_wrap_is_not_a_gap() -> None:
+    from broadmind.session import SessionTracker
+
+    tracker = SessionTracker()
+    tracker.start("playback")
+    events = []
+    for number in (254, 255, 0, 1):
+        events.extend(tracker.observe(number))
+    assert events == []
+    assert tracker.samples_dropped == 0
+
+
+def test_illegal_transitions_are_rejected() -> None:
+    from broadmind.session import SessionError, SessionTracker
+
+    tracker = SessionTracker()
+    with pytest.raises(SessionError):
+        tracker.observe(0)                  # cannot observe while idle
+    with pytest.raises(SessionError):
+        tracker.mark_lost()                 # cannot lose a link that is not streaming
+    tracker.start("playback")
+    tracker.stop()
+    with pytest.raises(SessionError):
+        tracker.pause()                     # cannot pause a session that is not streaming
+    # restarting from idle IS legal: idle -> connecting -> streaming
+    tracker.start("playback")
+    assert tracker.state.value == "streaming"
+
+
+# --- §6.3 EDF layout ------------------------------------------------------------
+
+def test_edf_layout_matches_vectors(vectors: dict, tmp_path: pathlib.Path) -> None:
+    case = vectors["edf"]
+    fs = 250.0
+    n = case["samples"]
+    t = np.arange(n) / fs
+    recording = export.Recording(
+        data=np.stack([np.sin(2 * np.pi * 10 * t) * 50.0, np.linspace(-20.0, 20.0, n)]),
+        sampling_rate=fs,
+        channel_names=["CP1", "CP2"],
+        metadata={"transport": "synthetic"},
+    )
+    info = export.to_edf(recording, tmp_path / "v.edf")
+    assert int(info["n_samples"]) == case["samples"]
+    assert int(info["samples_padded"]) == case["padded_samples"]
+    assert float(info["duration_s"]) == pytest.approx(case["duration_s"])
+    assert int(info["annotations"]) == case["annotation_count"]
+    ranges = [[round(float(lo), 6), round(float(hi), 6)] for lo, hi in info["physical_ranges_uv"]]
+    assert ranges == case["physical_ranges_uv"]
+
+    back = export.read_edf(tmp_path / "v.edf")
+    assert list(back.channel_names) == case["channel_names"]
+    assert float(back.sampling_rate) == pytest.approx(case["readback_sampling_rate"])
+    assert int(back.n_samples) == case["readback_samples"]
+    np.testing.assert_allclose(
+        [back.data[0, 0], back.data[1, 0]], case["first_sample_uv"], atol=case["tolerance_uv"]
+    )
+
+
+def test_edf_requires_integer_sampling_rate(tmp_path: pathlib.Path) -> None:
+    recording = export.Recording(
+        data=np.zeros((1, 10)), sampling_rate=250.5, channel_names=["CP1"]
+    )
+    with pytest.raises(export.ExportError):
+        export.to_edf(recording, tmp_path / "bad.edf")
+
+
+def test_edf_padding_is_explicit(tmp_path: pathlib.Path) -> None:
+    recording = export.Recording(
+        data=np.zeros((1, 300)), sampling_rate=250.0, channel_names=["CP1"]
+    )
+    info = export.to_edf(recording, tmp_path / "pad.edf")          # 1.2 s -> pads to 2 records
+    assert info["samples_padded"] == 200
+    with pytest.raises(export.ExportError):
+        export.to_edf(recording, tmp_path / "nopad.edf", pad_to_whole_seconds=False)
